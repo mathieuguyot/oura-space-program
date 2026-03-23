@@ -139,7 +139,7 @@ export class ReferenceFrame {
         Math.cos(this.worldRotation) * localPos.z
     );
     const result = this.worldPosition.clone();
-    result.add(new HighPrecisionVector(rotated.x, rotated.y, rotated.z));
+    result.add(rotated);
     return result;
   }
 

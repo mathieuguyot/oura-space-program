@@ -17,7 +17,54 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { Part } from "./iss/part";
 import { createRealSolarSystem } from "./solarsystem";
 import { HighPrecisionVector } from "./referenceFrame";
-import { Spacecraft } from "./sat";
+import { TrajectoryParser } from "./spacecraftPosition";
+import { juiceData } from "./juicedata";
+import { Spacecraft } from "./juice";
+import { voyagerData } from "./voyagerData";
+import { appolo11Data } from "./apolloData";
+
+import { createTimeOfInterest } from "astronomy-bundle/time";
+import { createEarth } from "astronomy-bundle/earth";
+import { createSun } from "astronomy-bundle/sun";
+
+const AU = 149597870.7;
+const utcDate = new Date(Date.UTC(2025, 9, 21, 0, 0, 0));
+const correctedDate = new Date(utcDate.getTime() + 69184);
+
+// Get positions at two slightly different times
+const toi1 = createTimeOfInterest.fromJulianDay(2460969.5);
+const toi2 = createTimeOfInterest.fromJulianDay(2460969.5 + 69.184 / 86400); // Add 69.184 seconds
+
+const earth1 = createEarth(toi1);
+const earth2 = createEarth(toi2);
+
+const pos1 = await earth1.getHeliocentricEclipticRectangularJ2000Coordinates();
+const pos2 = await earth2.getHeliocentricEclipticRectangularJ2000Coordinates();
+
+console.log("Position change over 69 seconds:");
+console.log("ΔX:", (pos2.x - pos1.x) * AU, "km");
+console.log("ΔY:", (pos2.y - pos1.y) * AU, "km");
+console.log("ΔZ:", (pos2.z - pos1.z) * AU, "km");
+
+const toi = createTimeOfInterest.fromDate(
+  new Date(Date.UTC(2025, 9, 21, 0, 0, 0))
+  // Check if second parameter exists for options
+);
+console.log("dateAA", new Date(2025, 9, 21, 0, 0, 0));
+//const toi = createTimeOfInterest.fromJulianDay(2460969.5);
+const earth = createEarth(toi);
+const { x, y, z } =
+  await earth.getHeliocentricEclipticRectangularJ2000Coordinates();
+console.log(x * AU, y * AU, z * AU);
+
+const sun = createSun(toi);
+const sunPos = await sun.getHeliocentricEclipticRectangularJ2000Coordinates();
+console.log(
+  "Sun offset from heliocenter:",
+  sunPos.x * AU,
+  sunPos.y * AU,
+  sunPos.z * AU
+);
 
 createRoot(document.getElementById("app")!).render(
   <StrictMode>
@@ -55,6 +102,7 @@ window.addEventListener("resize", onWindowResize);
 // Initialize camera away from origin
 camera.position.set(0, 0, 200000);
 camera.lookAt(0, 0, 0);
+camera.up.set(0, -1, 0);
 
 // Setup OrbitControls
 const controls = new OrbitControls(camera, renderer.domElement);
@@ -110,9 +158,26 @@ window.addEventListener("keydown", (e) => {
 (window as any).camera = camera;
 (window as any).controls = controls;
 
-let simulationTime = new Date(); // Start at now
+let simulationTime = new Date();
 let timeWarp = 1;
 let lastFrameTime = Date.now();
+
+const juiceTrajectories = TrajectoryParser.parse(juiceData);
+
+const juice = new Spacecraft(
+  {
+    name: "JUICE",
+    trajectoryData: juiceTrajectories,
+    size: 100,
+    color: 0xeeeeee,
+    emissive: 0x4488ff,
+    emissiveIntensity: 0.3,
+    showTrajectory: true,
+    trajectoryColor: 0xff9900,
+    trajectoryOpacity: 0.5,
+  },
+  scene
+);
 
 function animate() {
   requestAnimationFrame(animate);
@@ -126,15 +191,19 @@ function animate() {
   simulationTime = new Date(
     simulationTime.getTime() + frameDelta * timeWarp * 1000
   );
+  // 12 nov 1980 for visit
+  //simulationTime = new Date(1980, 11, 12);
+  //simulationTime = new Date(juiceTrajectories[2].dateString);
 
   // Phase 1: Update all body states with absolute time
   bodies.forEach((body) => {
     body.updateState(simulationTime);
   });
+  juice.updateState(simulationTime);
 
   // Phase 2: Create origin offset AFTER all states are updated
   let originOffsetHP = new HighPrecisionVector(0, 0, 0);
-
+  originOffsetHP.copy(juice.frame.worldPosition);
   if (targetBody) {
     originOffsetHP.copy(targetBody.frame.worldPosition);
   }
@@ -144,17 +213,19 @@ function animate() {
     body.updateScene(originOffsetHP);
   });
 
+  // Update spacecraft
+
+  juice.updateScene(originOffsetHP);
+
   controls.target.set(0, 0, 0);
   controls.update(frameDelta);
-
-  // Update HUD
-  const dateStr = simulationTime.toISOString();
-  console.log(`${dateStr} (${timeWarp}x)`);
 
   renderer.render(scene, camera);
 }
 
 animate();
+
+// Test juice data
 
 /*
 //ISS
